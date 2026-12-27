@@ -171,6 +171,9 @@ pub struct JblApp {
     // Sound
     sidetone: u8,
     standby: u8,
+    /// Boom-mic LED (write-only output report; local state only).
+    led_on: bool,
+    last_reconnect: Instant,
 
     // Equalizer
     eq_info: Option<eq::EqInfo>,
@@ -251,6 +254,8 @@ impl JblApp {
             applying: Arc::new(AtomicBool::new(false)),
             sidetone: 0,
             standby: 6,
+            led_on: true,
+            last_reconnect: Instant::now(),
             eq_info: None,
             eq_checked: false,
             eq_enabled: false,
@@ -317,7 +322,7 @@ impl JblApp {
 
     // ---- Header ----
 
-    fn ui_header(&mut self, ui: &mut egui::Ui) {
+    fn ui_header(&self, ui: &mut egui::Ui) {
         egui::Frame::central_panel(ui.style())
             .fill(JBL_HEADER)
             .stroke(Stroke::new(1.0, JBL_CARD_BORDER))
@@ -353,43 +358,30 @@ impl JblApp {
                         );
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let txt = match &self.status {
-                            Some(s) => {
-                                let batt = s
-                                    .battery
-                                    .map(|b| format!("{b}%"))
-                                    .unwrap_or_else(|| "—".into());
-                                // Report 0x67: 0 = muted, non-zero = unmuted
-                                // (matches jbl-cli / C++). Was inverted here.
-                                let muted = if s.mute.unwrap_or(1) == 0 {
-                                    " · muted"
-                                } else {
-                                    ""
-                                };
-                                format!("{batt}{muted}")
-                            }
-                            None => "connecting…".to_string(),
-                        };
-                        ui.colored_label(JBL_WEAK, txt);
-                        ui.add_space(10.0);
-                        let mut ct = self.close_to_tray.load(Ordering::Relaxed);
-                        if ui
-                            .checkbox(&mut ct, "Close to tray")
-                            .on_hover_text(
-                                "X button hides to the tray instead of quitting. \
-                                 On Wayland the compositor owns window mapping, so \
-                                 hiding is a no-op there — the process keeps running \
-                                 and the tray icon re-focuses the window.",
-                            )
-                            .changed()
-                        {
-                            self.close_to_tray.store(ct, Ordering::Relaxed);
-                            save_close_to_tray(ct);
-                        }
-                        ui.add_space(10.0);
                         if ui.button("Quit").clicked() {
                             self.quit.store(true, Ordering::Relaxed);
                             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                        ui.add_space(12.0);
+                        // Connection status: dot + label + battery.
+                        let (dot, label) = match (&self.device, &self.status) {
+                            (Some(_), Some(s)) => match s.link {
+                                Some(1) => (Color32::from_rgb(90, 220, 130), "Connected"),
+                                Some(_) => (Color32::from_rgb(255, 200, 60), "Headset off"),
+                                None => (Color32::from_rgb(90, 220, 130), "Connected"),
+                            },
+                            _ => (JBL_DANGER, "Disconnected"),
+                        };
+                        ui.label(egui::RichText::new("●").color(dot));
+                        ui.label(egui::RichText::new(label).color(JBL_TEXT));
+                        if let Some(s) = &self.status {
+                            if let Some(b) = s.battery {
+                                ui.label(egui::RichText::new(format!("{b}%")).color(JBL_WEAK));
+                            }
+                            // Report 0x67: 0 = muted, non-zero = unmuted.
+                            if s.mute.unwrap_or(1) == 0 {
+                                ui.label(egui::RichText::new("muted").color(JBL_DANGER));
+                            }
                         }
                     });
                 });
@@ -449,6 +441,12 @@ impl JblApp {
             if ui.toggle_value(&mut self.light_on, "Lighting on").changed() {
                 if let Some(dev) = self.device.clone() {
                     dev.light_set(self.light_on);
+                }
+            }
+            ui.add_space(6.0);
+            if ui.toggle_value(&mut self.led_on, "Mic LED").changed() {
+                if let Some(dev) = self.device.clone() {
+                    dev.led(self.led_on);
                 }
             }
             ui.add_space(6.0);
@@ -544,6 +542,21 @@ impl JblApp {
                     "Game / chat balance: {}",
                     st.balance.unwrap_or(0)
                 ));
+                ui.horizontal(|ui| {
+                    ui.label("Wireless link:");
+                    ui.colored_label(
+                        if st.link == Some(1) {
+                            Color32::from_rgb(90, 220, 130)
+                        } else {
+                            JBL_DANGER
+                        },
+                        if st.link == Some(1) {
+                            "connected"
+                        } else {
+                            "headset off"
+                        },
+                    );
+                });
                 ui.label(
                     egui::RichText::new("(mute and balance are controlled by the headset buttons)")
                         .small()
@@ -742,13 +755,52 @@ impl JblApp {
                 ui.label("Device");
                 ui.label(st.path.clone());
                 ui.end_row();
+
+                ui.label("Connection");
+                ui.label(
+                    if self.device.is_some() {
+                        "connected (dongle)"
+                    } else {
+                        "disconnected"
+                    },
+                );
+                ui.end_row();
             });
+        });
+
+        ui.add_space(8.0);
+
+        section(ui, "APP SETTINGS", |ui| {
+            let mut ct = self.close_to_tray.load(Ordering::Relaxed);
+            if ui
+                .checkbox(&mut ct, "Close to tray")
+                .on_hover_text(
+                    "X button hides to the tray instead of quitting. \
+                     On Wayland the compositor owns window mapping, so hiding \
+                     is a no-op there — the process keeps running and the tray \
+                     icon re-focuses the window.",
+                )
+                .changed()
+            {
+                self.close_to_tray.store(ct, Ordering::Relaxed);
+                save_close_to_tray(ct);
+            }
+            ui.label(
+                egui::RichText::new("Quit (header) and tray Quit always exit the app.")
+                    .small()
+                    .weak(),
+            );
         });
     }
 }
 
 impl eframe::App for JblApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.device.is_none() && self.last_reconnect.elapsed() >= Duration::from_secs(5) {
+            self.last_reconnect = Instant::now();
+            self.connect();
+            ctx.request_repaint();
+        }
         if self.last_status.elapsed() >= Duration::from_secs(2) {
             self.refresh_status();
             ctx.request_repaint();
