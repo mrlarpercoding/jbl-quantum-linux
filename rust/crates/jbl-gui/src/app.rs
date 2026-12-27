@@ -1,7 +1,7 @@
-// app.rs — JBL Quantum control UI: Lighting / Sound / Equalizer / Info tabs.
-//
-// Visual language: JBL QuantumENGINE — near-black panels, JBL orange (#FF4713)
-// accents, Quantum RGB highlights, rounded cards, and the Tux/Quantum logo.
+// app.rs — JBL Quantum control UI, modelled on the Windows QuantumENGINE
+// (MAUI) app: single MainPage, left feature rail, dark purple theme
+// (#1C1B26 cards, #8862FF accent, #EAE8FC text — from the decompiled
+// FeatureButton styles), rounded cards, and the Tux/Quantum logo.
 //
 // Borrow pattern: nested `ui.*` closures only mutate `self` fields and set local flags;
 // device calls (which need `&mut self` methods or the `Arc<Device>`) happen outside those
@@ -22,15 +22,16 @@ use crate::logo;
 // ---------------------------------------------------------------------------
 // JBL QuantumENGINE palette
 // ---------------------------------------------------------------------------
-const JBL_ORANGE: Color32 = Color32::from_rgb(255, 71, 19); // #FF4713 brand
-const JBL_BG: Color32 = Color32::from_rgb(13, 13, 16); // window / panel
-const JBL_HEADER: Color32 = Color32::from_rgb(19, 19, 23);
-const JBL_CARD: Color32 = Color32::from_rgb(24, 24, 29); // card fill
-const JBL_CARD_BORDER: Color32 = Color32::from_rgb(44, 44, 52);
-const JBL_TEXT: Color32 = Color32::from_rgb(240, 240, 243);
-const JBL_WEAK: Color32 = Color32::from_rgb(148, 148, 156);
-const JBL_TRACK: Color32 = Color32::from_rgb(46, 46, 54); // slider track
-const JBL_HOVER: Color32 = Color32::from_rgb(38, 38, 45);
+const JBL_PURPLE: Color32 = Color32::from_rgb(136, 98, 255); // #8862FF accent
+const JBL_PURPLE_SOFT: Color32 = Color32::from_rgb(56, 42, 140); // #596506FF blended
+const JBL_BG: Color32 = Color32::from_rgb(19, 18, 26); // #13121A window
+const JBL_HEADER: Color32 = Color32::from_rgb(28, 27, 38); // #1C1B26
+const JBL_CARD: Color32 = Color32::from_rgb(28, 27, 38); // #1C1B26 card fill
+const JBL_CARD_BORDER: Color32 = Color32::from_rgb(56, 55, 77); // #38374D
+const JBL_TEXT: Color32 = Color32::from_rgb(234, 232, 252); // #EAE8FC
+const JBL_WEAK: Color32 = Color32::from_rgb(142, 139, 168);
+const JBL_TRACK: Color32 = Color32::from_rgb(56, 55, 77); // slider track
+const JBL_HOVER: Color32 = Color32::from_rgb(42, 40, 58);
 const JBL_DANGER: Color32 = Color32::from_rgb(255, 120, 100);
 
 /// Build the QuantumENGINE dark theme.
@@ -46,8 +47,8 @@ fn jbl_visuals() -> egui::Visuals {
     v.extreme_bg_color = Color32::from_rgb(8, 8, 10); // text edits / scrollbar
     v.override_text_color = Some(JBL_TEXT);
     v.weak_text_color = Some(JBL_WEAK);
-    v.hyperlink_color = JBL_ORANGE;
-    v.selection.bg_fill = JBL_ORANGE; // drives the slider trailing fill
+    v.hyperlink_color = JBL_PURPLE;
+    v.selection.bg_fill = JBL_PURPLE; // drives the slider trailing fill
     v.button_frame = true;
     v.slider_trailing_fill = true;
 
@@ -72,19 +73,19 @@ fn jbl_visuals() -> egui::Visuals {
     // Hovered: faint orange tint + orange outline.
     v.widgets.hovered.bg_fill = JBL_HOVER;
     v.widgets.hovered.weak_bg_fill = Color32::from_rgb(54, 40, 36);
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0, JBL_ORANGE);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0, JBL_PURPLE);
     v.widgets.hovered.fg_stroke = Stroke::new(1.0, JBL_TEXT);
 
-    // Active: JBL orange (selected tab, slider grab, checkbox tick).
-    v.widgets.active.bg_fill = JBL_ORANGE;
-    v.widgets.active.weak_bg_fill = JBL_ORANGE;
-    v.widgets.active.bg_stroke = Stroke::new(1.0, JBL_ORANGE);
+    // Active: JBL purple (selected feature, slider grab, checkbox tick).
+    v.widgets.active.bg_fill = JBL_PURPLE;
+    v.widgets.active.weak_bg_fill = JBL_PURPLE;
+    v.widgets.active.bg_stroke = Stroke::new(1.0, JBL_PURPLE);
     v.widgets.active.fg_stroke = Stroke::new(1.0, Color32::WHITE);
 
     // Open: combo dropdown.
     v.widgets.open.bg_fill = JBL_HOVER;
     v.widgets.open.weak_bg_fill = JBL_HOVER;
-    v.widgets.open.bg_stroke = Stroke::new(1.0, JBL_ORANGE);
+    v.widgets.open.bg_stroke = Stroke::new(1.0, JBL_PURPLE);
     v.widgets.open.fg_stroke = Stroke::new(1.0, JBL_TEXT);
 
     v
@@ -142,7 +143,7 @@ fn section<R>(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui) ->
                     egui::RichText::new(title)
                         .size(11.0)
                         .strong()
-                        .color(JBL_ORANGE),
+                        .color(JBL_PURPLE),
                 );
             });
             ui.add_space(9.0);
@@ -259,7 +260,7 @@ impl JblApp {
             eq_gains: [0.0; 10],
             eq_preset_sel: 0,
             eq_msg: String::new(),
-            tab: Tab::Lighting,
+            tab: Tab::Sound,
             logo_tex,
             rgb_tex,
             close_to_tray,
@@ -316,118 +317,107 @@ impl JblApp {
         }
     }
 
-    // ---- Header ----
+    // ---- Left feature rail (QuantumENGINE MainPage style) ----
 
-    fn ui_header(&self, ui: &mut egui::Ui) {
-        egui::Frame::central_panel(ui.style())
-            .fill(JBL_HEADER)
-            .stroke(Stroke::new(1.0, JBL_CARD_BORDER))
-            .corner_radius(CornerRadius::same(12))
-            .inner_margin(egui::vec2(16.0, 12.0))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.add(
-                        egui::Image::from_texture(&self.logo_tex)
-                            .max_size(egui::vec2(48.0, 48.0))
-                            .corner_radius(CornerRadius::same(10)),
+    fn ui_sidebar(&mut self, ui: &mut egui::Ui) {
+        ui.vertical(|ui| {
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::Image::from_texture(&self.logo_tex)
+                        .max_size(egui::vec2(40.0, 40.0))
+                        .corner_radius(CornerRadius::same(9)),
+                );
+                ui.add_space(10.0);
+                ui.vertical(|ui| {
+                    ui.label(
+                        egui::RichText::new("JBL QUANTUM")
+                            .size(15.0)
+                            .strong()
+                            .color(JBL_TEXT),
                     );
-                    ui.add_space(14.0);
-                    ui.vertical(|ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                egui::RichText::new("JBL")
-                                    .size(24.0)
-                                    .strong()
-                                    .color(JBL_TEXT),
-                            );
-                            ui.label(
-                                egui::RichText::new("QUANTUM")
-                                    .size(24.0)
-                                    .strong()
-                                    .color(JBL_ORANGE),
-                            );
-                        });
-                        ui.label(
-                            egui::RichText::new("Quantum610 Wireless  ·  Control Center")
-                                .size(12.0)
-                                .weak(),
-                        );
-                    });
-                    // Status pill: dot + label + battery, right-aligned.
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let (dot, label) = match (&self.device, &self.status) {
-                            (Some(_), Some(s)) => match s.link {
-                                Some(1) => (Color32::from_rgb(90, 220, 130), "Connected"),
-                                Some(_) => (Color32::from_rgb(255, 200, 60), "Headset off"),
-                                None => (Color32::from_rgb(90, 220, 130), "Connected"),
-                            },
-                            _ => (JBL_DANGER, "Disconnected"),
-                        };
-                        egui::Frame::default()
-                            .fill(Color32::from_rgb(20, 20, 24))
-                            .stroke(Stroke::new(1.0, JBL_CARD_BORDER))
-                            .corner_radius(CornerRadius::same(16))
-                            .inner_margin(egui::vec2(12.0, 6.0))
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.label(egui::RichText::new("●").color(dot));
-                                    ui.label(egui::RichText::new(label).color(JBL_TEXT));
-                                    if let Some(s) = &self.status {
-                                        if let Some(b) = s.battery {
-                                            ui.label(
-                                                egui::RichText::new(format!("{b}%"))
-                                                    .color(JBL_WEAK),
-                                            );
-                                        }
-                                        // Report 0x67: 0 = muted, non-zero = unmuted.
-                                        if s.mute.unwrap_or(1) == 0 {
-                                            ui.label(
-                                                egui::RichText::new("muted").color(JBL_DANGER),
-                                            );
-                                        }
-                                    }
-                                });
-                            });
-                    });
+                    ui.label(
+                        egui::RichText::new("Quantum610 Wireless")
+                            .size(11.0)
+                            .color(JBL_WEAK),
+                    );
                 });
             });
+            ui.add_space(20.0);
+            let tabs = [
+                (Tab::Sound, "Sound"),
+                (Tab::Lighting, "Lighting"),
+                (Tab::Equalizer, "Equalizer"),
+                (Tab::Info, "Device"),
+            ];
+            for (tab, label) in tabs {
+                let selected = self.tab == tab;
+                let rt = egui::RichText::new(label)
+                    .size(14.0)
+                    .color(if selected { JBL_TEXT } else { JBL_WEAK })
+                    .strong();
+                let btn = egui::Button::new(rt)
+                    .fill(if selected { JBL_PURPLE_SOFT } else { Color32::TRANSPARENT })
+                    .stroke(if selected {
+                        Stroke::new(1.0, JBL_PURPLE)
+                    } else {
+                        Stroke::NONE
+                    })
+                    .corner_radius(CornerRadius::same(8))
+                    .min_size(egui::vec2(ui.available_width(), 40.0));
+                if ui.add(btn).clicked() {
+                    self.tab = tab;
+                }
+            }
+        });
     }
 
-    // ---- Tab bar ----
+    // ---- Top bar: current feature + connection status ----
 
-    fn ui_tabs(&mut self, ui: &mut egui::Ui) {
-        // Segmented control: one shared pill, equal-width segments.
-        egui::Frame::default()
-            .fill(Color32::from_rgb(20, 20, 24))
-            .stroke(Stroke::new(1.0, JBL_CARD_BORDER))
-            .corner_radius(CornerRadius::same(10))
-            .inner_margin(egui::vec2(4.0, 4.0))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    let tabs = [
-                        (Tab::Lighting, "Lighting"),
-                        (Tab::Sound, "Sound"),
-                        (Tab::Equalizer, "Equalizer"),
-                        (Tab::Info, "Info"),
-                    ];
-                    for (tab, label) in tabs {
-                        let selected = self.tab == tab;
-                        let rt = egui::RichText::new(label)
-                            .size(14.0)
-                            .color(if selected { Color32::WHITE } else { JBL_WEAK })
-                            .strong();
-                        let btn = egui::Button::new(rt)
-                            .fill(if selected { JBL_ORANGE } else { Color32::TRANSPARENT })
-                            .stroke(Stroke::NONE)
-                            .corner_radius(CornerRadius::same(7))
-                            .min_size(egui::vec2(120.0, 32.0));
-                        if ui.add(btn).clicked() {
-                            self.tab = tab;
-                        }
-                    }
-                });
+    fn ui_topbar(&self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            let title = match self.tab {
+                Tab::Sound => "Sound",
+                Tab::Lighting => "Lighting",
+                Tab::Equalizer => "Equalizer",
+                Tab::Info => "Device",
+            };
+            ui.label(egui::RichText::new(title).size(20.0).strong().color(JBL_TEXT));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let (dot, label) = match (&self.device, &self.status) {
+                    (Some(_), Some(s)) => match s.link {
+                        Some(1) => (Color32::from_rgb(90, 220, 130), "Connected"),
+                        Some(_) => (Color32::from_rgb(255, 200, 60), "Headset off"),
+                        None => (Color32::from_rgb(90, 220, 130), "Connected"),
+                    },
+                    _ => (JBL_DANGER, "Disconnected"),
+                };
+                egui::Frame::default()
+                    .fill(JBL_CARD)
+                    .stroke(Stroke::new(1.0, JBL_CARD_BORDER))
+                    .corner_radius(CornerRadius::same(16))
+                    .inner_margin(egui::vec2(12.0, 6.0))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new("●").color(dot));
+                            ui.label(egui::RichText::new(label).color(JBL_TEXT));
+                            if let Some(s) = &self.status {
+                                if let Some(b) = s.battery {
+                                    ui.label(
+                                        egui::RichText::new(format!("{b}%")).color(JBL_WEAK),
+                                    );
+                                }
+                                // Report 0x67: 0 = muted, non-zero = unmuted.
+                                if s.mute.unwrap_or(1) == 0 {
+                                    ui.label(
+                                        egui::RichText::new("muted").color(JBL_DANGER),
+                                    );
+                                }
+                            }
+                        });
+                    });
             });
+        });
     }
 
     // ---- Lighting tab ----
@@ -655,25 +645,25 @@ impl JblApp {
 
             ui.add_space(10.0);
             ui.label(egui::RichText::new("Band gains (dB)").strong());
-            ui.add_space(4.0);
-            // Two columns of five: fits the 640x480 minimum without scrolling.
-            ui.columns(2, |columns| {
-                for (col, ui) in columns.iter_mut().enumerate() {
-                    for row in 0..5 {
-                        let i = col * 5 + row;
-                        let freq = jbl_core::eq::BAND_FREQS[i];
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                egui::RichText::new(format!("{freq:.0} Hz"))
-                                    .size(12.0)
-                                    .color(JBL_WEAK),
-                            );
+            ui.add_space(6.0);
+            // Vertical sliders in a row (Windows EqualizerView style).
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                for (i, freq) in jbl_core::eq::BAND_FREQS.iter().enumerate() {
+                    ui.vertical(|ui| {
+                        ui.label(
+                            egui::RichText::new(format!("{freq:.0}"))
+                                .size(11.0)
+                                .color(JBL_WEAK),
+                        );
+                        ui.allocate_ui(egui::vec2(44.0, 190.0), |ui| {
                             ui.add(
                                 egui::Slider::new(&mut self.eq_gains[i], -12.0..=12.0)
+                                    .vertical()
                                     .show_value(true),
                             );
                         });
-                    }
+                    });
                 }
             });
 
@@ -833,45 +823,62 @@ impl eframe::App for JblApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        self.ui_header(ui);
-        ui.add_space(10.0);
-        self.ui_tabs(ui);
-        ui.add_space(12.0);
+        // Left feature rail, then main content (QuantumENGINE MainPage).
+        egui::Panel::left("feature_rail")
+            .exact_size(190.0)
+            .resizable(false)
+            .frame(
+                egui::Frame::default()
+                    .fill(JBL_HEADER)
+                    .stroke(Stroke::new(1.0, JBL_CARD_BORDER))
+                    .inner_margin(egui::vec2(12.0, 10.0)),
+            )
+            .show(ui, |ui| self.ui_sidebar(ui));
 
-        if self.device.is_none() {
-            egui::Frame::central_panel(ui.style())
-                .fill(Color32::from_rgb(50, 22, 18))
-                .stroke(Stroke::new(1.0, Color32::from_rgb(122, 52, 42)))
-                .corner_radius(CornerRadius::same(10))
-                .inner_margin(12.0)
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            egui::RichText::new("JBL device not connected")
-                                .strong()
-                                .color(JBL_DANGER),
-                        );
-                        if ui.button("Retry").clicked() {
-                            self.connect();
-                        }
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::default()
+                    .fill(JBL_BG)
+                    .inner_margin(egui::vec2(20.0, 16.0)),
+            )
+            .show(ui, |ui| {
+                self.ui_topbar(ui);
+                ui.add_space(14.0);
+
+                if self.device.is_none() {
+                    egui::Frame::default()
+                        .fill(Color32::from_rgb(50, 22, 18))
+                        .stroke(Stroke::new(1.0, Color32::from_rgb(122, 52, 42)))
+                        .corner_radius(CornerRadius::same(10))
+                        .inner_margin(12.0)
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    egui::RichText::new("JBL device not connected")
+                                        .strong()
+                                        .color(JBL_DANGER),
+                                );
+                                if ui.button("Retry").clicked() {
+                                    self.connect();
+                                }
+                            });
+                            if let Some(err) = &self.device_err {
+                                ui.label(egui::RichText::new(err).small().weak());
+                            }
+                        });
+                    ui.add_space(8.0);
+                }
+
+                // Content scrolls if it exceeds the window height.
+                egui::ScrollArea::vertical()
+                    .id_salt("tab_content")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| match self.tab {
+                        Tab::Lighting => self.ui_lighting(ui),
+                        Tab::Sound => self.ui_sound(ui),
+                        Tab::Equalizer => self.ui_equalizer(ui),
+                        Tab::Info => self.ui_info(ui),
                     });
-                    if let Some(err) = &self.device_err {
-                        ui.label(egui::RichText::new(err).small().weak());
-                    }
-                });
-            ui.add_space(8.0);
-        }
-
-        // Tab content scrolls: at the 640x480 minimum the Equalizer tab
-        // (10 band sliders + preset controls) is taller than the window.
-        egui::ScrollArea::vertical()
-            .id_salt("tab_content")
-            .auto_shrink([false, false])
-            .show(ui, |ui| match self.tab {
-                Tab::Lighting => self.ui_lighting(ui),
-                Tab::Sound => self.ui_sound(ui),
-                Tab::Equalizer => self.ui_equalizer(ui),
-                Tab::Info => self.ui_info(ui),
             });
     }
 }
