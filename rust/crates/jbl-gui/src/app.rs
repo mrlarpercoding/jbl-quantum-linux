@@ -126,12 +126,16 @@ fn rgb_gradient(w: usize, h: usize) -> (Vec<u8>, usize, usize) {
 }
 
 /// A rounded, bordered "card" with an orange section title.
+/// Plain Frame (not central_panel): central_panel pins the card to the
+/// viewport height, which inside a ScrollArea clips the bottom controls
+/// and defeats scrolling. Plain Frame sizes to content, so the scroll
+/// area can actually scroll.
 fn section<R>(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    egui::Frame::central_panel(ui.style())
+    egui::Frame::default()
         .fill(JBL_CARD)
         .stroke(Stroke::new(1.0, JBL_CARD_BORDER))
-        .corner_radius(CornerRadius::same(10))
-        .inner_margin(14.0)
+        .corner_radius(CornerRadius::same(12))
+        .inner_margin(egui::vec2(16.0, 14.0))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(
@@ -189,9 +193,6 @@ pub struct JblApp {
     logo_tex: egui::TextureHandle,
     rgb_tex: egui::TextureHandle,
 
-    /// Set by the header Quit button; the event-loop handler exits on it.
-    quit: Arc<AtomicBool>,
-
     /// When true, the X button hides to the tray instead of quitting.
     /// Persisted in ~/.config/jbl-quantum/close-to-tray.
     close_to_tray: Arc<AtomicBool>,
@@ -220,11 +221,7 @@ pub fn save_close_to_tray(v: bool) {
 }
 
 impl JblApp {
-    pub fn new(
-        cc: &CreationContext<'_>,
-        quit: Arc<AtomicBool>,
-        close_to_tray: Arc<AtomicBool>,
-    ) -> Self {
+    pub fn new(cc: &CreationContext<'_>, close_to_tray: Arc<AtomicBool>) -> Self {
         cc.egui_ctx.set_visuals(jbl_visuals());
 
         let logo_tex = {
@@ -265,7 +262,6 @@ impl JblApp {
             tab: Tab::Lighting,
             logo_tex,
             rgb_tex,
-            quit,
             close_to_tray,
         };
         app.refresh_status();
@@ -357,13 +353,8 @@ impl JblApp {
                                 .weak(),
                         );
                     });
+                    // Status pill: dot + label + battery, right-aligned.
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Quit").clicked() {
-                            self.quit.store(true, Ordering::Relaxed);
-                            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-                        }
-                        ui.add_space(12.0);
-                        // Connection status: dot + label + battery.
                         let (dot, label) = match (&self.device, &self.status) {
                             (Some(_), Some(s)) => match s.link {
                                 Some(1) => (Color32::from_rgb(90, 220, 130), "Connected"),
@@ -372,17 +363,31 @@ impl JblApp {
                             },
                             _ => (JBL_DANGER, "Disconnected"),
                         };
-                        ui.label(egui::RichText::new("●").color(dot));
-                        ui.label(egui::RichText::new(label).color(JBL_TEXT));
-                        if let Some(s) = &self.status {
-                            if let Some(b) = s.battery {
-                                ui.label(egui::RichText::new(format!("{b}%")).color(JBL_WEAK));
-                            }
-                            // Report 0x67: 0 = muted, non-zero = unmuted.
-                            if s.mute.unwrap_or(1) == 0 {
-                                ui.label(egui::RichText::new("muted").color(JBL_DANGER));
-                            }
-                        }
+                        egui::Frame::default()
+                            .fill(Color32::from_rgb(20, 20, 24))
+                            .stroke(Stroke::new(1.0, JBL_CARD_BORDER))
+                            .corner_radius(CornerRadius::same(16))
+                            .inner_margin(egui::vec2(12.0, 6.0))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label(egui::RichText::new("●").color(dot));
+                                    ui.label(egui::RichText::new(label).color(JBL_TEXT));
+                                    if let Some(s) = &self.status {
+                                        if let Some(b) = s.battery {
+                                            ui.label(
+                                                egui::RichText::new(format!("{b}%"))
+                                                    .color(JBL_WEAK),
+                                            );
+                                        }
+                                        // Report 0x67: 0 = muted, non-zero = unmuted.
+                                        if s.mute.unwrap_or(1) == 0 {
+                                            ui.label(
+                                                egui::RichText::new("muted").color(JBL_DANGER),
+                                            );
+                                        }
+                                    }
+                                });
+                            });
                     });
                 });
             });
@@ -391,39 +396,38 @@ impl JblApp {
     // ---- Tab bar ----
 
     fn ui_tabs(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            let tabs = [
-                (Tab::Lighting, "Lighting"),
-                (Tab::Sound, "Sound"),
-                (Tab::Equalizer, "Equalizer"),
-                (Tab::Info, "Info"),
-            ];
-            for (tab, label) in tabs {
-                let selected = self.tab == tab;
-                let mut rt = egui::RichText::new(label)
-                    .size(14.0)
-                    .color(if selected { Color32::WHITE } else { JBL_WEAK });
-                if selected {
-                    rt = rt.strong();
-                }
-                let btn = egui::Button::new(rt)
-                    .fill(if selected {
-                        JBL_ORANGE
-                    } else {
-                        Color32::TRANSPARENT
-                    })
-                    .stroke(if selected {
-                        Stroke::NONE
-                    } else {
-                        Stroke::new(1.0, JBL_CARD_BORDER)
-                    })
-                    .min_size(egui::vec2(0.0, 28.0));
-                if ui.add(btn).clicked() {
-                    self.tab = tab;
-                }
-            }
-        });
+        // Segmented control: one shared pill, equal-width segments.
+        egui::Frame::default()
+            .fill(Color32::from_rgb(20, 20, 24))
+            .stroke(Stroke::new(1.0, JBL_CARD_BORDER))
+            .corner_radius(CornerRadius::same(10))
+            .inner_margin(egui::vec2(4.0, 4.0))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    let tabs = [
+                        (Tab::Lighting, "Lighting"),
+                        (Tab::Sound, "Sound"),
+                        (Tab::Equalizer, "Equalizer"),
+                        (Tab::Info, "Info"),
+                    ];
+                    for (tab, label) in tabs {
+                        let selected = self.tab == tab;
+                        let rt = egui::RichText::new(label)
+                            .size(14.0)
+                            .color(if selected { Color32::WHITE } else { JBL_WEAK })
+                            .strong();
+                        let btn = egui::Button::new(rt)
+                            .fill(if selected { JBL_ORANGE } else { Color32::TRANSPARENT })
+                            .stroke(Stroke::NONE)
+                            .corner_radius(CornerRadius::same(7))
+                            .min_size(egui::vec2(120.0, 32.0));
+                        if ui.add(btn).clicked() {
+                            self.tab = tab;
+                        }
+                    }
+                });
+            });
     }
 
     // ---- Lighting tab ----
@@ -490,7 +494,11 @@ impl JblApp {
 
             ui.horizontal(|ui| {
                 ui.label("Animation speed");
-                ui.add(egui::Slider::new(&mut self.anim_speed, 25..=100).step_by(25.0));
+                ui.add(
+                    egui::Slider::new(&mut self.anim_speed, 25..=100)
+                        .step_by(25.0)
+                        .show_value(true),
+                );
             });
         });
     }
@@ -502,7 +510,7 @@ impl JblApp {
             let mut apply_sidetone = false;
             ui.horizontal(|ui| {
                 ui.label("Sidetone (mic monitoring)");
-                ui.add(egui::Slider::new(&mut self.sidetone, 0..=255));
+                ui.add(egui::Slider::new(&mut self.sidetone, 0..=255).show_value(true));
                 apply_sidetone = ui.button("Apply").clicked();
             });
             if apply_sidetone {
@@ -515,7 +523,7 @@ impl JblApp {
             let mut apply_standby = false;
             ui.horizontal(|ui| {
                 ui.label("Standby (minutes)");
-                ui.add(egui::Slider::new(&mut self.standby, 0..=60));
+                ui.add(egui::Slider::new(&mut self.standby, 0..=60).show_value(true));
                 apply_standby = ui.button("Apply").clicked();
             });
             if apply_standby {
@@ -645,15 +653,29 @@ impl JblApp {
                 }
             }
 
-            ui.add_space(8.0);
-            ui.label("Band gains (dB)");
-            ui.add_space(2.0);
-            for (i, freq) in jbl_core::eq::BAND_FREQS.iter().enumerate() {
-                ui.add(
-                    egui::Slider::new(&mut self.eq_gains[i], -12.0..=12.0)
-                        .text(format!("{:.0} Hz", freq)),
-                );
-            }
+            ui.add_space(10.0);
+            ui.label(egui::RichText::new("Band gains (dB)").strong());
+            ui.add_space(4.0);
+            // Two columns of five: fits the 640x480 minimum without scrolling.
+            ui.columns(2, |columns| {
+                for (col, ui) in columns.iter_mut().enumerate() {
+                    for row in 0..5 {
+                        let i = col * 5 + row;
+                        let freq = jbl_core::eq::BAND_FREQS[i];
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                egui::RichText::new(format!("{freq:.0} Hz"))
+                                    .size(12.0)
+                                    .color(JBL_WEAK),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut self.eq_gains[i], -12.0..=12.0)
+                                    .show_value(true),
+                            );
+                        });
+                    }
+                }
+            });
 
             ui.add_space(6.0);
             let mut apply_gains = false;
@@ -786,7 +808,7 @@ impl JblApp {
                 save_close_to_tray(ct);
             }
             ui.label(
-                egui::RichText::new("Quit (header) and tray Quit always exit the app.")
+                egui::RichText::new("Tray Quit always exits. The X button quits unless Close to tray is on.")
                     .small()
                     .weak(),
             );

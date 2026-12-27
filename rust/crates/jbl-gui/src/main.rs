@@ -60,17 +60,12 @@ fn main() -> eframe::Result {
     let close_to_tray = Arc::new(AtomicBool::new(app::load_close_to_tray()));
 
     let ws = window_slot.clone();
-    let quit_for_app = quit.clone();
     let ctt_for_app = close_to_tray.clone();
     let app_creator = Box::new(move |cc: &CreationContext<'_>| {
         if let Some(win) = cc.winit_window() {
             *ws.lock().expect("window slot") = Some(win.clone());
         }
-        Ok(Box::new(app::JblApp::new(
-            cc,
-            quit_for_app.clone(),
-            ctt_for_app.clone(),
-        )) as Box<dyn eframe::App>)
+        Ok(Box::new(app::JblApp::new(cc, ctt_for_app.clone())) as Box<dyn eframe::App>)
     });
 
     // Same logo for the window/taskbar icon (tray already uses it).
