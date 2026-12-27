@@ -1,0 +1,9 @@
+[package]
+name = "jbl-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "JBL Quantum 610/910 hidraw control library + EQ preset data"
+
+[dependencies]
+libc = "0.2"

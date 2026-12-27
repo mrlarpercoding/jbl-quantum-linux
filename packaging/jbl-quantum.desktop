@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=JBL Quantum
+Comment=JBL Quantum 610/910 control panel
+Exec=/usr/bin/jbl-quantum
+Icon=jbl-quantum
+Terminal=false
+Categories=AudioVideo;Audio;
+Keywords=JBL;Quantum;headphones;hidraw;

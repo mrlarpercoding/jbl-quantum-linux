@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- JBL Quantum for Linux — 3D Tux penguin wearing QuantumENGINE RGB headphones -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- Badge backdrop: deep radial -->
+    <radialGradient id="bg" cx="50%" cy="36%" r="78%">
+      <stop offset="0%" stop-color="#2B3345"/>
+      <stop offset="55%" stop-color="#191E29"/>
+      <stop offset="100%" stop-color="#0B0E13"/>
+    </radialGradient>
+    <!-- JBL orange metallic ring -->
+    <linearGradient id="ring" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFD9A0"/>
+      <stop offset="30%" stop-color="#FF9A3C"/>
+      <stop offset="62%" stop-color="#FF4713"/>
+      <stop offset="100%" stop-color="#B93A0C"/>
+    </linearGradient>
+    <!-- Quantum RGB ring (rainbow) -->
+    <linearGradient id="rgbRing" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FF3B4E"/>
+      <stop offset="18%" stop-color="#FF9A3C"/>
+      <stop offset="36%" stop-color="#FFE93C"/>
+      <stop offset="54%" stop-color="#3CFF8E"/>
+      <stop offset="72%" stop-color="#3CE9FF"/>
+      <stop offset="88%" stop-color="#5A6BFF"/>
+      <stop offset="100%" stop-color="#B44CFF"/>
+    </linearGradient>
+    <!-- Tux body: spherical 3D shading (key light top-left) -->
+    <radialGradient id="bodyDark" cx="36%" cy="26%" r="92%">
+      <stop offset="0%" stop-color="#596172"/>
+      <stop offset="42%" stop-color="#272C37"/>
+      <stop offset="100%" stop-color="#0A0C11"/>
+    </radialGradient>
+    <!-- Head: spherical 3D shading -->
+    <radialGradient id="headDark" cx="36%" cy="24%" r="92%">
+      <stop offset="0%" stop-color="#616A7C"/>
+      <stop offset="42%" stop-color="#2A2F3B"/>
+      <stop offset="100%" stop-color="#0B0D12"/>
+    </radialGradient>
+    <!-- White belly / face: soft 3D -->
+    <radialGradient id="bellyWhite" cx="42%" cy="26%" r="95%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="58%" stop-color="#EDF0F5"/>
+      <stop offset="100%" stop-color="#AEB6C4"/>
+    </radialGradient>
+    <!-- Beak 3D -->
+    <linearGradient id="beak" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFC978"/>
+      <stop offset="48%" stop-color="#FF8A2A"/>
+      <stop offset="100%" stop-color="#D25708"/>
+    </linearGradient>
+    <!-- Feet 3D -->
+    <linearGradient id="foot" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFB25E"/>
+      <stop offset="100%" stop-color="#DE660E"/>
+    </linearGradient>
+    <!-- Headphone band: brushed metal -->
+    <linearGradient id="band" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#68707F"/>
+      <stop offset="42%" stop-color="#2C323E"/>
+      <stop offset="100%" stop-color="#12151B"/>
+    </linearGradient>
+    <!-- Earcup shell: metallic 3D -->
+    <radialGradient id="cup" cx="34%" cy="28%" r="95%">
+      <stop offset="0%" stop-color="#78808F"/>
+      <stop offset="38%" stop-color="#3A4150"/>
+      <stop offset="100%" stop-color="#0E1116"/>
+    </radialGradient>
+    <!-- Earcup inner pad -->
+    <radialGradient id="cupInner" cx="50%" cy="42%" r="62%">
+      <stop offset="0%" stop-color="#232833"/>
+      <stop offset="100%" stop-color="#080A0D"/>
+    </radialGradient>
+    <!-- RGB glow halo -->
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FF4713" stop-opacity="0"/>
+      <stop offset="62%" stop-color="#FF4713" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#FF4713" stop-opacity="0"/>
+    </radialGradient>
+    <!-- Eye sphere -->
+    <radialGradient id="eye" cx="40%" cy="32%" r="80%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#C4CAD6"/>
+    </radialGradient>
+    <!-- Soft ground shadow (no filter, gradient-faded) -->
+    <radialGradient id="shadow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#000000" stop-opacity="0.5"/>
+      <stop offset="65%" stop-color="#000000" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <!-- Contact shadow under chin / body -->
+    <radialGradient id="ao" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#000000" stop-opacity="0.4"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- ===================== BADGE ===================== -->
+  <circle cx="256" cy="256" r="246" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="246" fill="none" stroke="url(#ring)" stroke-width="8"/>
+  <circle cx="256" cy="256" r="237" fill="none" stroke="#FF7A18" stroke-opacity="0.16" stroke-width="14"/>
+
+  <!-- ===================== GROUND SHADOW ===================== -->
+  <ellipse cx="256" cy="454" rx="132" ry="24" fill="url(#shadow)"/>
+
+  <!-- ===================== HEADPHONE BAND (behind head) ===================== -->
+  <path d="M 148 222 C 148 78 364 78 364 222" fill="none" stroke="url(#band)" stroke-width="27" stroke-linecap="round"/>
+  <path d="M 148 222 C 148 78 364 78 364 222" fill="none" stroke="#FF4713" stroke-width="4" stroke-linecap="round" opacity="0.85"/>
+  <path d="M 158 202 C 164 96 348 96 354 202" fill="none" stroke="#9AA2B2" stroke-width="3" stroke-linecap="round" opacity="0.45"/>
+
+  <!-- ===================== PENGUIN ===================== -->
+  <!-- body -->
+  <path d="M 256 256 C 180 256 156 330 156 378 C 156 430 202 452 256 452 C 310 452 356 430 356 378 C 356 330 332 256 256 256 Z"
+        fill="url(#bodyDark)"/>
+  <!-- wings / flippers -->
+  <ellipse cx="166" cy="362" rx="21" ry="56" fill="url(#bodyDark)" transform="rotate(12 166 362)"/>
+  <ellipse cx="346" cy="362" rx="21" ry="56" fill="url(#bodyDark)" transform="rotate(-12 346 362)"/>
+  <!-- orange rim light on right edge (RGB spill) -->
+  <path d="M 330 300 C 350 330 352 380 330 420" fill="none" stroke="#FF6A2A" stroke-width="5" stroke-linecap="round" opacity="0.35"/>
+  <!-- belly -->
+  <ellipse cx="256" cy="362" rx="66" ry="82" fill="url(#bellyWhite)"/>
+  <!-- feet -->
+  <ellipse cx="220" cy="454" rx="28" ry="12" fill="url(#foot)" transform="rotate(-6 220 454)"/>
+  <ellipse cx="292" cy="454" rx="28" ry="12" fill="url(#foot)" transform="rotate(6 292 454)"/>
+  <!-- ambient occlusion where head meets body -->
+  <ellipse cx="256" cy="272" rx="60" ry="18" fill="url(#ao)"/>
+
+  <!-- head -->
+  <circle cx="256" cy="200" r="80" fill="url(#headDark)"/>
+  <!-- head specular highlight -->
+  <ellipse cx="226" cy="158" rx="36" ry="22" fill="#FFFFFF" opacity="0.12" transform="rotate(-22 226 158)"/>
+  <!-- face patch -->
+  <ellipse cx="256" cy="216" rx="58" ry="52" fill="url(#bellyWhite)"/>
+  <!-- eyes -->
+  <ellipse cx="231" cy="192" rx="15" ry="18" fill="url(#eye)" stroke="#12151B" stroke-width="2"/>
+  <ellipse cx="281" cy="192" rx="15" ry="18" fill="url(#eye)" stroke="#12151B" stroke-width="2"/>
+  <circle cx="234" cy="196" r="7" fill="#12151B"/>
+  <circle cx="278" cy="196" r="7" fill="#12151B"/>
+  <circle cx="236" cy="192" r="2.6" fill="#FFFFFF"/>
+  <circle cx="280" cy="192" r="2.6" fill="#FFFFFF"/>
+  <!-- beak -->
+  <path d="M 231 228 L 256 219 L 281 228 L 256 247 Z" fill="url(#beak)"/>
+  <path d="M 240 228 L 256 223 L 272 228" fill="none" stroke="#FFD9A0" stroke-width="2" opacity="0.55"/>
+
+  <!-- ===================== EARCUPS (in front, JBL Quantum RGB) ===================== -->
+  <!-- left -->
+  <g>
+    <circle cx="150" cy="224" r="46" fill="url(#glow)"/>
+    <circle cx="150" cy="224" r="38" fill="url(#cup)" stroke="#080A0D" stroke-width="2"/>
+    <circle cx="150" cy="224" r="30" fill="none" stroke="url(#rgbRing)" stroke-width="7"/>
+    <circle cx="150" cy="224" r="24" fill="url(#cupInner)"/>
+    <text x="150" y="230" font-family="DejaVu Sans, Liberation Sans, sans-serif" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle" opacity="0.92">JBL</text>
+    <ellipse cx="138" cy="208" rx="13" ry="8" fill="#FFFFFF" opacity="0.18" transform="rotate(-32 138 208)"/>
+  </g>
+  <!-- right -->
+  <g>
+    <circle cx="362" cy="224" r="46" fill="url(#glow)"/>
+    <circle cx="362" cy="224" r="38" fill="url(#cup)" stroke="#080A0D" stroke-width="2"/>
+    <circle cx="362" cy="224" r="30" fill="none" stroke="url(#rgbRing)" stroke-width="7"/>
+    <circle cx="362" cy="224" r="24" fill="url(#cupInner)"/>
+    <text x="362" y="230" font-family="DejaVu Sans, Liberation Sans, sans-serif" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle" opacity="0.92">JBL</text>
+    <ellipse cx="350" cy="208" rx="13" ry="8" fill="#FFFFFF" opacity="0.18" transform="rotate(-32 350 208)"/>
+  </g>
+</svg>

@@ -1,0 +1,4 @@
+# Grant the `input` group read/write access to JBL Quantum HID nodes.
+# Install: sudo install -m 644 99-jbl-quantum.rules /etc/udev/rules.d/
+#          sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=hidraw
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{idVendor}=="0ecb", MODE="0660", GROUP="input"

@@ -1,0 +1,16 @@
+# Build artifacts
+build/
+rust/target/
+packaging/src/
+packaging/pkg/
+packaging/*.pkg.tar.zst
+packaging/*.tar.gz
+
+# Windows originals / RE dumps (4.2 GB, not needed to build)
+extracted/
+decompiled-src/
+../JBL_QuantumENGINE_Installer_2.9.4_x64.exe
+
+# Local state
+*.log
+__pycache__/

@@ -1,0 +1,773 @@
+// app.rs — JBL Quantum control UI: Lighting / Sound / Equalizer / Info tabs.
+//
+// Visual language: JBL QuantumENGINE — near-black panels, JBL orange (#FF4713)
+// accents, Quantum RGB highlights, rounded cards, and the Tux/Quantum logo.
+//
+// Borrow pattern: nested `ui.*` closures only mutate `self` fields and set local flags;
+// device calls (which need `&mut self` methods or the `Arc<Device>`) happen outside those
+// closures. This keeps the borrow checker happy without contortions.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use eframe::egui::{self, Color32, CornerRadius, Stroke};
+use eframe::CreationContext;
+use jbl_core::device::{Device, Status};
+use jbl_core::presets::{self, Frame};
+
+use crate::eq;
+
+// ---------------------------------------------------------------------------
+// JBL QuantumENGINE palette
+// ---------------------------------------------------------------------------
+const JBL_ORANGE: Color32 = Color32::from_rgb(255, 71, 19); // #FF4713 brand
+const JBL_BG: Color32 = Color32::from_rgb(13, 13, 16); // window / panel
+const JBL_HEADER: Color32 = Color32::from_rgb(19, 19, 23);
+const JBL_CARD: Color32 = Color32::from_rgb(24, 24, 29); // card fill
+const JBL_CARD_BORDER: Color32 = Color32::from_rgb(44, 44, 52);
+const JBL_TEXT: Color32 = Color32::from_rgb(240, 240, 243);
+const JBL_WEAK: Color32 = Color32::from_rgb(148, 148, 156);
+const JBL_TRACK: Color32 = Color32::from_rgb(46, 46, 54); // slider track
+const JBL_HOVER: Color32 = Color32::from_rgb(38, 38, 45);
+const JBL_DANGER: Color32 = Color32::from_rgb(255, 120, 100);
+
+/// Build the QuantumENGINE dark theme.
+fn jbl_visuals() -> egui::Visuals {
+    let mut v = egui::Visuals::dark();
+    v.dark_mode = true;
+    v.panel_fill = JBL_BG;
+    v.window_fill = JBL_BG;
+    v.window_stroke = Stroke::new(1.0, JBL_CARD_BORDER);
+    v.window_corner_radius = CornerRadius::same(12);
+    v.menu_corner_radius = CornerRadius::same(8);
+    v.faint_bg_color = Color32::from_rgb(20, 20, 24); // table stripes
+    v.extreme_bg_color = Color32::from_rgb(8, 8, 10); // text edits / scrollbar
+    v.override_text_color = Some(JBL_TEXT);
+    v.weak_text_color = Some(JBL_WEAK);
+    v.hyperlink_color = JBL_ORANGE;
+    v.selection.bg_fill = JBL_ORANGE; // drives the slider trailing fill
+    v.button_frame = true;
+    v.slider_trailing_fill = true;
+
+    // Round every widget.
+    v.widgets.noninteractive.corner_radius = CornerRadius::same(6);
+    v.widgets.inactive.corner_radius = CornerRadius::same(6);
+    v.widgets.hovered.corner_radius = CornerRadius::same(6);
+    v.widgets.active.corner_radius = CornerRadius::same(6);
+    v.widgets.open.corner_radius = CornerRadius::same(6);
+
+    // Non-interactive: separators, window outlines.
+    v.widgets.noninteractive.bg_fill = JBL_CARD;
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, JBL_CARD_BORDER);
+    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, JBL_TEXT);
+
+    // Inactive: buttons at rest, slider track.
+    v.widgets.inactive.bg_fill = JBL_TRACK;
+    v.widgets.inactive.weak_bg_fill = Color32::from_rgb(33, 33, 39);
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0, JBL_CARD_BORDER);
+    v.widgets.inactive.fg_stroke = Stroke::new(1.0, JBL_TEXT);
+
+    // Hovered: faint orange tint + orange outline.
+    v.widgets.hovered.bg_fill = JBL_HOVER;
+    v.widgets.hovered.weak_bg_fill = Color32::from_rgb(54, 40, 36);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0, JBL_ORANGE);
+    v.widgets.hovered.fg_stroke = Stroke::new(1.0, JBL_TEXT);
+
+    // Active: JBL orange (selected tab, slider grab, checkbox tick).
+    v.widgets.active.bg_fill = JBL_ORANGE;
+    v.widgets.active.weak_bg_fill = JBL_ORANGE;
+    v.widgets.active.bg_stroke = Stroke::new(1.0, JBL_ORANGE);
+    v.widgets.active.fg_stroke = Stroke::new(1.0, Color32::WHITE);
+
+    // Open: combo dropdown.
+    v.widgets.open.bg_fill = JBL_HOVER;
+    v.widgets.open.weak_bg_fill = JBL_HOVER;
+    v.widgets.open.bg_stroke = Stroke::new(1.0, JBL_ORANGE);
+    v.widgets.open.fg_stroke = Stroke::new(1.0, JBL_TEXT);
+
+    v
+}
+
+/// Decode the embedded Tux/Quantum logo into RGBA bytes (png crate, as in main.rs).
+fn decode_logo() -> (Vec<u8>, usize, usize) {
+    let bytes = include_bytes!("logo.png");
+    let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
+        .read_info()
+        .expect("png info");
+    let mut buf = vec![0u8; reader.output_buffer_size().expect("buffer size")];
+    let out = reader.next_frame(&mut buf).expect("png frame");
+    let (w, h) = (out.width, out.height);
+    match out.color_type {
+        png::ColorType::Rgba => (buf, w as usize, h as usize),
+        png::ColorType::Rgb => {
+            let mut rgba = Vec::with_capacity((w as usize) * (h as usize) * 4);
+            for px in buf.chunks_exact(3) {
+                rgba.extend_from_slice(&[px[0], px[1], px[2], 255]);
+            }
+            (rgba, w as usize, h as usize)
+        }
+        other => panic!("unsupported png color type: {other:?}"),
+    }
+}
+
+/// A horizontal Quantum-RGB rainbow gradient (for accent strips).
+fn rgb_gradient(w: usize, h: usize) -> (Vec<u8>, usize, usize) {
+    let stops = [
+        [255.0, 59.0, 78.0],
+        [255.0, 154.0, 60.0],
+        [255.0, 233.0, 60.0],
+        [60.0, 255.0, 142.0],
+        [60.0, 233.0, 255.0],
+        [90.0, 107.0, 255.0],
+        [180.0, 76.0, 255.0],
+        [255.0, 59.0, 78.0],
+    ];
+    let n = stops.len();
+    let mut rgba = vec![0u8; w * h * 4];
+    for x in 0..w {
+        let t = x as f32 / (w - 1).max(1) as f32;
+        let seg = t * (n - 1) as f32;
+        let i = (seg as usize).min(n - 2);
+        let f = seg - i as f32;
+        let a = stops[i];
+        let b = stops[i + 1];
+        let r = (a[0] + (b[0] - a[0]) * f).round().clamp(0.0, 255.0) as u8;
+        let g = (a[1] + (b[1] - a[1]) * f).round().clamp(0.0, 255.0) as u8;
+        let bl = (a[2] + (b[2] - a[2]) * f).round().clamp(0.0, 255.0) as u8;
+        for y in 0..h {
+            let idx = (y * w + x) * 4;
+            rgba[idx] = r;
+            rgba[idx + 1] = g;
+            rgba[idx + 2] = bl;
+            rgba[idx + 3] = 255;
+        }
+    }
+    (rgba, w, h)
+}
+
+/// A rounded, bordered "card" with an orange section title.
+fn section<R>(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    egui::Frame::central_panel(ui.style())
+        .fill(JBL_CARD)
+        .stroke(Stroke::new(1.0, JBL_CARD_BORDER))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(14.0)
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new(title)
+                        .size(11.0)
+                        .strong()
+                        .color(JBL_ORANGE),
+                );
+            });
+            ui.add_space(9.0);
+            add(ui)
+        })
+        .inner
+}
+
+#[derive(PartialEq, Eq, Clone, Copy)]
+enum Tab {
+    Lighting,
+    Sound,
+    Equalizer,
+    Info,
+}
+
+pub struct JblApp {
+    device: Option<Arc<Device>>,
+    device_err: Option<String>,
+    status: Option<Status>,
+    last_status: Instant,
+
+    // Lighting
+    light_on: bool,
+    color: [f32; 3], // 0..1 for egui::color_edit_button_rgb
+    preset_idx: usize,
+    anim_speed: u8,
+    applying: Arc<AtomicBool>,
+
+    // Sound
+    sidetone: u8,
+    standby: u8,
+
+    // Equalizer
+    eq_info: Option<eq::EqInfo>,
+    eq_checked: bool,
+    eq_enabled: bool,
+    eq_gains: [f32; 10],
+    eq_preset_sel: usize,
+    eq_msg: String,
+
+    tab: Tab,
+
+    // Textures
+    logo_tex: egui::TextureHandle,
+    rgb_tex: egui::TextureHandle,
+
+    /// Set by the header Quit button; the event-loop handler exits on it.
+    quit: Arc<AtomicBool>,
+}
+
+impl JblApp {
+    pub fn new(cc: &CreationContext<'_>, quit: Arc<AtomicBool>) -> Self {
+        cc.egui_ctx.set_visuals(jbl_visuals());
+
+        let logo_tex = {
+            let (rgba, w, h) = decode_logo();
+            let img = egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba);
+            cc.egui_ctx.load_texture("jbl_logo", img, egui::TextureOptions::LINEAR)
+        };
+        let rgb_tex = {
+            let (rgba, w, h) = rgb_gradient(512, 8);
+            let img = egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba);
+            cc.egui_ctx.load_texture("jbl_rgb", img, egui::TextureOptions::LINEAR)
+        };
+
+        let (device, device_err) = match Device::open() {
+            Ok(d) => (Some(Arc::new(d)), None),
+            Err(e) => (None, Some(e.to_string())),
+        };
+        let mut app = JblApp {
+            device,
+            device_err,
+            status: None,
+            last_status: Instant::now() - Duration::from_secs(10), // force first refresh
+            light_on: false,
+            color: [0.2, 1.0, 0.8],
+            preset_idx: 0,
+            anim_speed: 100,
+            applying: Arc::new(AtomicBool::new(false)),
+            sidetone: 0,
+            standby: 6,
+            eq_info: None,
+            eq_checked: false,
+            eq_enabled: false,
+            eq_gains: [0.0; 10],
+            eq_preset_sel: 0,
+            eq_msg: String::new(),
+            tab: Tab::Lighting,
+            logo_tex,
+            rgb_tex,
+            quit,
+        };
+        app.refresh_status();
+        app
+    }
+
+    fn refresh_status(&mut self) {
+        if self.applying.load(Ordering::SeqCst) {
+            return; // device is busy applying a lighting preset
+        }
+        if let Some(dev) = &self.device {
+            self.status = Some(dev.status());
+            self.last_status = Instant::now();
+            if let Some(st) = &self.status {
+                self.light_on = st.lighting.unwrap_or(0) != 0;
+                self.sidetone = st.sidetone.unwrap_or(0);
+                self.standby = st.standby.unwrap_or(6);
+            }
+        }
+    }
+
+    fn connect(&mut self) {
+        match Device::open() {
+            Ok(d) => {
+                self.device = Some(Arc::new(d));
+                self.device_err = None;
+                self.refresh_status();
+            }
+            Err(e) => self.device_err = Some(e.to_string()),
+        }
+    }
+
+    /// Apply a lighting preset on a background thread (apply_frames blocks ~3s).
+    fn apply_preset(&mut self) {
+        // Ignore clicks while a preset is already applying: two threads writing
+        // keyframes to the same hidraw fd interleave and corrupt the sequence.
+        if self.applying.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        // The Animation speed slider is the speed override; previously it was
+        // dead UI and apply_preset always used the preset's built-in speed.
+        let speed = self.anim_speed;
+        let frames: &'static [Frame] = presets::PRESETS[self.preset_idx].frames;
+        if let Some(dev) = self.device.clone() {
+            let applying = self.applying.clone();
+            std::thread::spawn(move || {
+                dev.apply_frames(speed, frames);
+                applying.store(false, Ordering::SeqCst);
+            });
+        } else {
+            self.applying.store(false, Ordering::SeqCst);
+        }
+    }
+
+    // ---- Header ----
+
+    fn ui_header(&self, ui: &mut egui::Ui) {
+        egui::Frame::central_panel(ui.style())
+            .fill(JBL_HEADER)
+            .stroke(Stroke::new(1.0, JBL_CARD_BORDER))
+            .corner_radius(CornerRadius::same(12))
+            .inner_margin(egui::vec2(16.0, 12.0))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::Image::from_texture(&self.logo_tex)
+                            .max_size(egui::vec2(48.0, 48.0))
+                            .corner_radius(CornerRadius::same(10)),
+                    );
+                    ui.add_space(14.0);
+                    ui.vertical(|ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                egui::RichText::new("JBL")
+                                    .size(24.0)
+                                    .strong()
+                                    .color(JBL_TEXT),
+                            );
+                            ui.label(
+                                egui::RichText::new("QUANTUM")
+                                    .size(24.0)
+                                    .strong()
+                                    .color(JBL_ORANGE),
+                            );
+                        });
+                        ui.label(
+                            egui::RichText::new("Quantum610 Wireless  ·  Control Center")
+                                .size(12.0)
+                                .weak(),
+                        );
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let txt = match &self.status {
+                            Some(s) => {
+                                let batt = s
+                                    .battery
+                                    .map(|b| format!("{b}%"))
+                                    .unwrap_or_else(|| "—".into());
+                                // Report 0x67: 0 = muted, non-zero = unmuted
+                                // (matches jbl-cli / C++). Was inverted here.
+                                let muted = if s.mute.unwrap_or(1) == 0 {
+                                    " · muted"
+                                } else {
+                                    ""
+                                };
+                                format!("{batt}{muted}")
+                            }
+                            None => "connecting…".to_string(),
+                        };
+                        ui.colored_label(JBL_WEAK, txt);
+                        ui.add_space(10.0);
+                        if ui.button("Quit").clicked() {
+                            self.quit.store(true, Ordering::Relaxed);
+                            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                    });
+                });
+            });
+    }
+
+    // ---- Tab bar ----
+
+    fn ui_tabs(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let tabs = [
+                (Tab::Lighting, "Lighting"),
+                (Tab::Sound, "Sound"),
+                (Tab::Equalizer, "Equalizer"),
+                (Tab::Info, "Info"),
+            ];
+            for (tab, label) in tabs {
+                let selected = self.tab == tab;
+                let mut rt = egui::RichText::new(label)
+                    .size(14.0)
+                    .color(if selected { Color32::WHITE } else { JBL_WEAK });
+                if selected {
+                    rt = rt.strong();
+                }
+                let btn = egui::Button::new(rt)
+                    .fill(if selected {
+                        JBL_ORANGE
+                    } else {
+                        Color32::TRANSPARENT
+                    })
+                    .stroke(if selected {
+                        Stroke::NONE
+                    } else {
+                        Stroke::new(1.0, JBL_CARD_BORDER)
+                    })
+                    .min_size(egui::vec2(0.0, 28.0));
+                if ui.add(btn).clicked() {
+                    self.tab = tab;
+                }
+            }
+        });
+    }
+
+    // ---- Lighting tab ----
+
+    fn ui_lighting(&mut self, ui: &mut egui::Ui) {
+        section(ui, "LIGHTING", |ui| {
+            // Quantum RGB accent strip.
+            ui.add(
+                egui::Image::from_texture(&self.rgb_tex)
+                    .fit_to_exact_size(egui::vec2(ui.available_width(), 6.0))
+                    .corner_radius(CornerRadius::same(3)),
+            );
+            ui.add_space(12.0);
+
+            if ui.toggle_value(&mut self.light_on, "Lighting on").changed() {
+                if let Some(dev) = self.device.clone() {
+                    dev.light_set(self.light_on);
+                }
+            }
+            ui.add_space(6.0);
+
+            let mut apply_color = false;
+            ui.horizontal(|ui| {
+                ui.label("Logo color");
+                ui.color_edit_button_rgb(&mut self.color);
+                apply_color = ui.button("Apply color").clicked();
+            });
+            if apply_color {
+                if let Some(dev) = self.device.clone() {
+                    let c = |x: f32| (x.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                    dev.light_color(c(self.color[0]), c(self.color[1]), c(self.color[2]));
+                }
+            }
+            ui.add_space(6.0);
+
+            let names: Vec<&str> = presets::PRESETS.iter().map(|p| p.name).collect();
+            let mut apply_preset = false;
+            ui.horizontal(|ui| {
+                egui::ComboBox::from_id_salt("light_preset")
+                    .selected_text(names[self.preset_idx])
+                    .show_ui(ui, |ui| {
+                        for (i, n) in names.iter().enumerate() {
+                            ui.selectable_value(&mut self.preset_idx, i, *n);
+                        }
+                    });
+                apply_preset = ui.button("Apply preset").clicked();
+            });
+            if apply_preset {
+                self.apply_preset();
+            }
+            if self.applying.load(Ordering::SeqCst) {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Applying preset…");
+                });
+            }
+            ui.add_space(6.0);
+
+            ui.horizontal(|ui| {
+                ui.label("Animation speed");
+                ui.add(egui::Slider::new(&mut self.anim_speed, 25..=100).step_by(25.0));
+            });
+        });
+    }
+
+    // ---- Sound tab ----
+
+    fn ui_sound(&mut self, ui: &mut egui::Ui) {
+        section(ui, "SOUND", |ui| {
+            let mut apply_sidetone = false;
+            ui.horizontal(|ui| {
+                ui.label("Sidetone (mic monitoring)");
+                ui.add(egui::Slider::new(&mut self.sidetone, 0..=255));
+                apply_sidetone = ui.button("Apply").clicked();
+            });
+            if apply_sidetone {
+                if let Some(dev) = self.device.clone() {
+                    dev.sidetone_set(self.sidetone);
+                }
+            }
+            ui.add_space(6.0);
+
+            let mut apply_standby = false;
+            ui.horizontal(|ui| {
+                ui.label("Standby (minutes)");
+                ui.add(egui::Slider::new(&mut self.standby, 0..=60));
+                apply_standby = ui.button("Apply").clicked();
+            });
+            if apply_standby {
+                if let Some(dev) = self.device.clone() {
+                    dev.standby_set(self.standby);
+                }
+            }
+        });
+
+        ui.add_space(8.0);
+
+        section(ui, "STATUS", |ui| {
+            if let Some(st) = &self.status {
+                // Report 0x67: 0 = muted, non-zero = unmuted. Was inverted.
+                let mute = st.mute.unwrap_or(1) == 0;
+                ui.horizontal(|ui| {
+                    ui.label("Microphone:");
+                    ui.colored_label(
+                        if mute { JBL_DANGER } else { JBL_TEXT },
+                        if mute { "MUTED" } else { "unmuted" },
+                    );
+                });
+                ui.label(format!(
+                    "Game / chat balance: {}",
+                    st.balance.unwrap_or(0)
+                ));
+                ui.label(
+                    egui::RichText::new("(mute and balance are controlled by the headset buttons)")
+                        .small()
+                        .weak(),
+                );
+            } else {
+                ui.label("No device data — connect the dongle.");
+            }
+        });
+    }
+
+    // ---- Equalizer tab ----
+
+    fn ui_equalizer(&mut self, ui: &mut egui::Ui) {
+        if !self.eq_checked {
+            self.eq_info = eq::discover();
+            self.eq_checked = true;
+            self.eq_msg = if self.eq_info.is_some() {
+                "EQ installed.".to_string()
+            } else {
+                "EQ not installed. Run the JBL setup to enable it.".to_string()
+            };
+        }
+
+        let Some(info) = self.eq_info.clone() else {
+            section(ui, "EQUALIZER", |ui| {
+                ui.colored_label(Color32::from_rgb(220, 180, 60), &self.eq_msg);
+                if ui.button("Re-check").clicked() {
+                    self.eq_checked = false;
+                }
+            });
+            return;
+        };
+
+        section(ui, "EQUALIZER", |ui| {
+            // Enable / disable (switches the default sink).
+            let mut toggle = false;
+            ui.horizontal(|ui| {
+                toggle = ui.toggle_value(&mut self.eq_enabled, "EQ enabled").changed();
+            });
+            if toggle {
+                let ok = if self.eq_enabled {
+                    eq::enable(&info)
+                } else {
+                    eq::disable(&info)
+                };
+                if !ok {
+                    // toggle_value already flipped the field; flip it back so the
+                    // switch never claims a sink change that did not happen.
+                    self.eq_enabled = !self.eq_enabled;
+                    self.eq_msg = "Failed to switch default sink.".to_string();
+                } else {
+                    self.eq_msg = format!(
+                        "EQ {}.",
+                        if self.eq_enabled { "enabled" } else { "disabled" }
+                    );
+                }
+            }
+
+            ui.add_space(8.0);
+
+            // Preset selection.
+            let names: Vec<&str> = jbl_core::eq::EQ_PRESETS.iter().map(|p| p.name).collect();
+            let mut apply_preset = false;
+            ui.horizontal(|ui| {
+                egui::ComboBox::from_id_salt("eq_preset")
+                    .selected_text(self.eq_preset_label())
+                    .show_ui(ui, |ui| {
+                        for (i, n) in names.iter().enumerate() {
+                            ui.selectable_value(&mut self.eq_preset_sel, i, *n);
+                        }
+                    });
+                apply_preset = ui.button("Apply preset").clicked();
+            });
+            if apply_preset {
+                if let Some(p) = jbl_core::eq::EQ_PRESETS.get(self.eq_preset_sel) {
+                    self.eq_gains = p.gains;
+                    // Actually push the gains to PipeWire. Previously this only
+                    // moved the sliders and the audio never changed.
+                    let ok = eq::apply_gains(&info, &self.eq_gains);
+                    self.eq_msg = if ok {
+                        "Preset applied.".to_string()
+                    } else {
+                        "Failed to apply preset gains.".to_string()
+                    };
+                }
+            }
+
+            ui.add_space(8.0);
+            ui.label("Band gains (dB)");
+            ui.add_space(2.0);
+            for (i, freq) in jbl_core::eq::BAND_FREQS.iter().enumerate() {
+                ui.add(
+                    egui::Slider::new(&mut self.eq_gains[i], -12.0..=12.0)
+                        .text(format!("{:.0} Hz", freq)),
+                );
+            }
+
+            ui.add_space(6.0);
+            let mut apply_gains = false;
+            let mut flat = false;
+            ui.horizontal(|ui| {
+                apply_gains = ui.button("Apply gains").clicked();
+                flat = ui.button("Flat").clicked();
+            });
+            if flat {
+                self.eq_gains = [0.0; 10];
+            }
+            if apply_gains || flat {
+                let ok = eq::apply_gains(&info, &self.eq_gains);
+                self.eq_msg = if ok {
+                    "Gains applied.".to_string()
+                } else {
+                    "Failed to apply gains.".to_string()
+                };
+            }
+
+            if !self.eq_msg.is_empty() {
+                ui.add_space(6.0);
+                ui.label(egui::RichText::new(&self.eq_msg).weak());
+            }
+        });
+    }
+
+    fn eq_preset_label(&self) -> String {
+        jbl_core::eq::EQ_PRESETS
+            .get(self.eq_preset_sel)
+            .map(|p| p.name.to_string())
+            .unwrap_or_else(|| "—".into())
+    }
+
+    // ---- Info tab ----
+
+    fn ui_info(&mut self, ui: &mut egui::Ui) {
+        section(ui, "DEVICE INFO", |ui| {
+            if ui.button("Refresh").clicked() {
+                self.refresh_status();
+            }
+            ui.add_space(6.0);
+
+            let Some(st) = &self.status else {
+                ui.label("No device data. Connect the dongle and press Refresh.");
+                return;
+            };
+
+            egui::Grid::new("info_grid").striped(true).show(ui, |ui| {
+                ui.label("Battery");
+                ui.label(match st.battery {
+                    Some(b) => format!("{b}%"),
+                    None => "—".into(),
+                });
+                ui.end_row();
+
+                ui.label("Hardware");
+                ui.label(match st.hw {
+                    Some((maj, min)) => format!("{maj}.{min}"),
+                    None => "—".into(),
+                });
+                ui.end_row();
+
+                ui.label("Firmware");
+                ui.label(match st.fw {
+                    Some((maj, min, pat)) => format!("{maj}.{min}.{pat}"),
+                    None => "—".into(),
+                });
+                ui.end_row();
+
+                ui.label("Serial");
+                ui.label(st.serial.clone().unwrap_or_else(|| "—".into()));
+                ui.end_row();
+
+                ui.label("Link");
+                ui.label(match st.link {
+                    Some(1) => "connected".into(),
+                    Some(v) => format!("state {v}"),
+                    None => "—".into(),
+                });
+                ui.end_row();
+
+                ui.label("Lighting");
+                ui.label(if st.lighting.unwrap_or(0) != 0 {
+                    "on"
+                } else {
+                    "off"
+                });
+                ui.end_row();
+
+                ui.label("Sidetone");
+                ui.label(st.sidetone.map(|v| v.to_string()).unwrap_or_else(|| "—".into()));
+                ui.end_row();
+
+                ui.label("Standby");
+                ui.label(st.standby.map(|v| format!("{v} min")).unwrap_or_else(|| "—".into()));
+                ui.end_row();
+
+                ui.label("Device");
+                ui.label(st.path.clone());
+                ui.end_row();
+            });
+        });
+    }
+}
+
+impl eframe::App for JblApp {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.last_status.elapsed() >= Duration::from_secs(2) {
+            self.refresh_status();
+            ctx.request_repaint();
+        }
+        if self.applying.load(Ordering::SeqCst) {
+            ctx.request_repaint(); // keep the spinner moving while a preset applies
+        }
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.ui_header(ui);
+        ui.add_space(10.0);
+        self.ui_tabs(ui);
+        ui.add_space(12.0);
+
+        if self.device.is_none() {
+            egui::Frame::central_panel(ui.style())
+                .fill(Color32::from_rgb(50, 22, 18))
+                .stroke(Stroke::new(1.0, Color32::from_rgb(122, 52, 42)))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(12.0)
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new("JBL device not connected")
+                                .strong()
+                                .color(JBL_DANGER),
+                        );
+                        if ui.button("Retry").clicked() {
+                            self.connect();
+                        }
+                    });
+                    if let Some(err) = &self.device_err {
+                        ui.label(egui::RichText::new(err).small().weak());
+                    }
+                });
+            ui.add_space(8.0);
+        }
+
+        match self.tab {
+            Tab::Lighting => self.ui_lighting(ui),
+            Tab::Sound => self.ui_sound(ui),
+            Tab::Equalizer => self.ui_equalizer(ui),
+            Tab::Info => self.ui_info(ui),
+        }
+    }
+}
