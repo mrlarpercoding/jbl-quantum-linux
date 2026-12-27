@@ -23,44 +23,51 @@ reverse-engineering the official software. Hardware target: **JBL Quantum 610 Wi
 
 ## Status
 
-| Phase | Item | State |
-|-------|------|-------|
-| ✅ | REA toolchain installed, Ghidra + decompilers configured | done |
-| ✅ | Installer unpacked, 479 app files + decompiled C# saved | done |
-| ✅ | HID report descriptor + wire protocol mapped (battery, versions, mic mute, sidetone, game/chat, wireless, standby, lighting state, reboot, factory reset) | done — see `docs/PROTOCOL.md` |
-| ✅ | Project skeleton saved to Documents | done |
-| ⬜ | Live verification probe against the Q610 dongle | next |
-| ⬜ | C++ CLI (hidapi): status / battery / mic mute / sidetone / lighting | pending |
-| ⬜ | Rust rewrite of the CLI | pending |
-| ⬜ | EQ (render/capture) + mic DSP via `RCDevice` path | phase 2 |
-| ⬜ | Full lighting (animations/keyframes), FOTA | phase 2 |
+Current state (2026-12-27) — **shipped and working on a real Quantum 610**:
+
+| Item | State |
+|------|-------|
+| HID wire protocol mapped + live-verified against the Q610 dongle | ✅ done — see `docs/PROTOCOL.md` |
+| Rust core (`jbl-core`): hidraw backend, status, lighting, sidetone, standby, LED | ✅ done |
+| CLI (`jbl`): status / battery / version / serial / light / sidetone / standby / led / monitor | ✅ done |
+| GUI (`jbl-quantum`): egui tray app — Lighting / Sound / Equalizer / Info tabs | ✅ done |
+| Equalizer: live PipeWire filter-chain, 10 bands, 19 presets | ✅ done |
+| Arch package: `jbl-quantum-0.1.0-1-x86_64.pkg.tar.zst` via `build-pkg.sh` | ✅ built |
+| GitHub repo | ✅ https://github.com/mrlarpercoding/jbl-quantum-linux |
+
+Not done: firmware updates (FOTA), mic DSP, and the C++ reference in `src/` is kept only as a protocol oracle — the Rust workspace is the real app.
+
+> Why “saved to Documents”? The project was originally created in
+> `~/Documents/JBL linux project/jbl-linux/` (that is the local working copy
+> on this machine). The repo above is the source of truth now — the
+> Documents folder is just where the code happens to live locally.
 
 ## Layout
 
 ```
 jbl-linux/
-├── docs/
-│   ├── PROTOCOL.md                 ← the RE findings (wire IDs, payloads, PID table)
-│   └── q610_report_descriptor.*    ← raw descriptor + hex dump
-├── tools/
-│   └── q610_report_descriptor.bin
-├── src/                            ← C++ app (built next), then Rust rewrite
-├── decompiled-src/                 ← decompiled C# from QuantumENGINE 2.9.4 (31 MB)
-└── extracted/                      ← app binaries/XML/bins from installer (300 MB)
+├── rust/                           ← the real app: jbl-core + jbl-cli + jbl-gui
+├── packaging/                      ← PKGBUILD, desktop entry, EQ config, icon
+├── build-pkg.sh                    ← build an installable Arch .pkg.tar.zst
+├── docs/PROTOCOL.md                ← the RE findings (wire IDs, payloads, PID table)
+├── tools/                          ← probe / verify scripts + udev rule
+├── src/                            ← C++ reference implementation (protocol oracle only)
+└── (extracted/, decompiled-src/ — gitignored Windows originals, local only)
 ```
 
-## Build (planned)
-
-C++ first (fast to validate the wire protocol), then the Rust rewrite:
+## Build
 
 ```sh
-# C++
-cd src && cmake -B build && cmake --build build
-# Rust (after port)
-cargo build --release
-```
+# Rust (GUI + CLI)
+cd rust && cargo build --release
 
-Requires `libusb`/`hidapi` and a JDK ≥ 25 + Ghidra 12.x only if re-decompiling.
+# Arch package (installable .pkg.tar.zst)
+./build-pkg.sh
+sudo pacman -U packaging/jbl-quantum-0.1.0-1-x86_64.pkg.tar.zst
+
+# C++ reference only
+cmake -B build && cmake --build build
+```
 
 ## Live hardware check
 
