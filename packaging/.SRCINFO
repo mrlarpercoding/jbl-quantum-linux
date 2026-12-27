@@ -1,0 +1,17 @@
+pkgbase = jbl-quantum
+	pkgdesc = JBL Quantum 610/910 control panel for Linux (hidraw + PipeWire EQ)
+	pkgver = 0.1.0
+	pkgrel = 1
+	url = https://github.com/d2mi/jbl-quantum-linux
+	arch = x86_64
+	license = MIT
+	makedepends = cargo
+	makedepends = rust
+	depends = glibc
+	depends = pipewire
+	optdepends = pipewire-pulse: pactl sink switching for the EQ
+	optdepends = hicolor-icon-theme: application icon theme
+	source = jbl-quantum-0.1.0.tar.gz
+	sha256sums = SKIP
+
+pkgname = jbl-quantum
