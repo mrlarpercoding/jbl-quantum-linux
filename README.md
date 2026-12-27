@@ -37,10 +37,6 @@ Current state (2026-12-27) — **shipped and working on a real Quantum 610**:
 
 Not done: firmware updates (FOTA), mic DSP, and the C++ reference in `src/` is kept only as a protocol oracle — the Rust workspace is the real app.
 
-> Why “saved to Documents”? The project was originally created in
-> `~/Documents/JBL linux project/jbl-linux/` (that is the local working copy
-> on this machine). The repo above is the source of truth now — the
-> Documents folder is just where the code happens to live locally.
 
 ## Layout
 
