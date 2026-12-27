@@ -188,10 +188,40 @@ pub struct JblApp {
 
     /// Set by the header Quit button; the event-loop handler exits on it.
     quit: Arc<AtomicBool>,
+
+    /// When true, the X button hides to the tray instead of quitting.
+    /// Persisted in ~/.config/jbl-quantum/close-to-tray.
+    close_to_tray: Arc<AtomicBool>,
+}
+
+fn prefs_path() -> Option<std::path::PathBuf> {
+    std::env::var_os("HOME").map(|h| {
+        std::path::PathBuf::from(h).join(".config/jbl-quantum/close-to-tray")
+    })
+}
+
+pub fn load_close_to_tray() -> bool {
+    prefs_path()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .map(|s| s.trim() == "1")
+        .unwrap_or(false)
+}
+
+pub fn save_close_to_tray(v: bool) {
+    if let Some(p) = prefs_path() {
+        if let Some(parent) = p.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(p, if v { "1\n" } else { "0\n" });
+    }
 }
 
 impl JblApp {
-    pub fn new(cc: &CreationContext<'_>, quit: Arc<AtomicBool>) -> Self {
+    pub fn new(
+        cc: &CreationContext<'_>,
+        quit: Arc<AtomicBool>,
+        close_to_tray: Arc<AtomicBool>,
+    ) -> Self {
         cc.egui_ctx.set_visuals(jbl_visuals());
 
         let logo_tex = {
@@ -231,6 +261,7 @@ impl JblApp {
             logo_tex,
             rgb_tex,
             quit,
+            close_to_tray,
         };
         app.refresh_status();
         app
@@ -286,7 +317,7 @@ impl JblApp {
 
     // ---- Header ----
 
-    fn ui_header(&self, ui: &mut egui::Ui) {
+    fn ui_header(&mut self, ui: &mut egui::Ui) {
         egui::Frame::central_panel(ui.style())
             .fill(JBL_HEADER)
             .stroke(Stroke::new(1.0, JBL_CARD_BORDER))
@@ -340,6 +371,21 @@ impl JblApp {
                             None => "connecting…".to_string(),
                         };
                         ui.colored_label(JBL_WEAK, txt);
+                        ui.add_space(10.0);
+                        let mut ct = self.close_to_tray.load(Ordering::Relaxed);
+                        if ui
+                            .checkbox(&mut ct, "Close to tray")
+                            .on_hover_text(
+                                "X button hides to the tray instead of quitting. \
+                                 On Wayland the compositor owns window mapping, so \
+                                 hiding is a no-op there — the process keeps running \
+                                 and the tray icon re-focuses the window.",
+                            )
+                            .changed()
+                        {
+                            self.close_to_tray.store(ct, Ordering::Relaxed);
+                            save_close_to_tray(ct);
+                        }
                         ui.add_space(10.0);
                         if ui.button("Quit").clicked() {
                             self.quit.store(true, Ordering::Relaxed);
@@ -742,11 +788,16 @@ impl eframe::App for JblApp {
             ui.add_space(8.0);
         }
 
-        match self.tab {
-            Tab::Lighting => self.ui_lighting(ui),
-            Tab::Sound => self.ui_sound(ui),
-            Tab::Equalizer => self.ui_equalizer(ui),
-            Tab::Info => self.ui_info(ui),
-        }
+        // Tab content scrolls: at the 640x480 minimum the Equalizer tab
+        // (10 band sliders + preset controls) is taller than the window.
+        egui::ScrollArea::vertical()
+            .id_salt("tab_content")
+            .auto_shrink([false, false])
+            .show(ui, |ui| match self.tab {
+                Tab::Lighting => self.ui_lighting(ui),
+                Tab::Sound => self.ui_sound(ui),
+                Tab::Equalizer => self.ui_equalizer(ui),
+                Tab::Info => self.ui_info(ui),
+            });
     }
 }

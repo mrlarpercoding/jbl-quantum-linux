@@ -57,14 +57,20 @@ fn main() -> eframe::Result {
     // hide/show it for the tray and close->tray.
     let window_slot: Arc<Mutex<Option<Arc<Window>>>> = Arc::new(Mutex::new(None));
     let quit = Arc::new(AtomicBool::new(false));
+    let close_to_tray = Arc::new(AtomicBool::new(app::load_close_to_tray()));
 
     let ws = window_slot.clone();
     let quit_for_app = quit.clone();
+    let ctt_for_app = close_to_tray.clone();
     let app_creator = Box::new(move |cc: &CreationContext<'_>| {
         if let Some(win) = cc.winit_window() {
             *ws.lock().expect("window slot") = Some(win.clone());
         }
-        Ok(Box::new(app::JblApp::new(cc, quit_for_app.clone())) as Box<dyn eframe::App>)
+        Ok(Box::new(app::JblApp::new(
+            cc,
+            quit_for_app.clone(),
+            ctt_for_app.clone(),
+        )) as Box<dyn eframe::App>)
     });
 
     // Same logo for the window/taskbar icon (tray already uses it).
@@ -91,6 +97,7 @@ fn main() -> eframe::Result {
         inner,
         window_slot,
         quit,
+        close_to_tray,
     };
 
     event_loop.run_app(&mut handler)?;
@@ -103,6 +110,7 @@ struct JblHandler {
     inner: eframe::EframeWinitApplication<'static>,
     window_slot: Arc<Mutex<Option<Arc<Window>>>>,
     quit: Arc<AtomicBool>,
+    close_to_tray: Arc<AtomicBool>,
 }
 
 impl ApplicationHandler<eframe::UserEvent> for JblHandler {
@@ -120,12 +128,19 @@ impl ApplicationHandler<eframe::UserEvent> for JblHandler {
         window_id: WindowId,
         event: WindowEvent,
     ) {
-        // X button = quit. On Wayland winit cannot hide/unmap a window
-        // (`set_visible` is a no-op, `is_visible()` returns `None`), so the old
-        // hide-to-tray path left the process running forever. Exit the loop
-        // directly instead of forwarding: eframe's destroy path is not needed
-        // for a clean shutdown and previously had to be swallowed to "hide".
+        // X button: quit, unless "Close to tray" is enabled. On Wayland winit
+        // cannot hide/unmap a window (`set_visible` is a no-op,
+        // `is_visible()` returns `None`), so hiding only takes effect on X11;
+        // on Wayland the process stays alive and the tray icon re-focuses the
+        // window. Exit directly instead of forwarding when quitting: eframe's
+        // destroy path is not needed for a clean shutdown.
         if matches!(event, WindowEvent::CloseRequested) {
+            if self.close_to_tray.load(Ordering::Relaxed) {
+                if let Some(win) = self.window_slot.lock().expect("window slot").as_ref() {
+                    win.set_visible(false);
+                }
+                return;
+            }
             self.quit.store(true, Ordering::Relaxed);
             event_loop.exit();
             return;
@@ -200,6 +215,7 @@ impl JblHandler {
 
     fn show_window(&self) {
         if let Some(win) = self.window_slot.lock().expect("window slot").as_ref() {
+            win.set_visible(true);
             win.focus_window();
             win.request_redraw();
         }
