@@ -1,5 +1,22 @@
 # JBL for Linux
 
+> **Disclaimer — read this first.**
+>
+> This project is **fully vibecoded**: written by an AI coding agent working
+> from reverse-engineered protocol notes and live hardware poking, not by a
+> human audio engineer. Expect sharp edges, half-verified behaviour, and bugs
+> that only show up with a real headset plugged in.
+>
+> It is **unofficial and unaffiliated with JBL / Harman**. JBL does not
+> support Linux — there is no official Linux QuantumENGINE app, no official
+> Linux HID protocol documentation, and no indication JBL gives a fuck about
+> Linux. This exists because the dongle talks HID and Linux has `hidraw`.
+>
+> Use at your own risk. Nothing here is a guarantee that your headset,
+> firmware, or PipeWire setup won't do something weird. (Lighting FX 4/5
+> crash firmware and FX 6 blanks the logo and mutes audio — the GUI only
+> exposes the safe 0–3.)
+
 Linux-native replacement for the Windows **JBL QuantumENGINE** app, built by
 reverse-engineering the official software. Hardware target: **JBL Quantum 610 Wireless**
 (USB dongle `0ecb:205c`), with the HIDV1 command set covering the wider Quantum family.
