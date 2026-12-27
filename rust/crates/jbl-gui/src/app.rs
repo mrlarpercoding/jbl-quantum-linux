@@ -17,6 +17,7 @@ use jbl_core::device::{Device, Status};
 use jbl_core::presets::{self, Frame};
 
 use crate::eq;
+use crate::logo;
 
 // ---------------------------------------------------------------------------
 // JBL QuantumENGINE palette
@@ -87,28 +88,6 @@ fn jbl_visuals() -> egui::Visuals {
     v.widgets.open.fg_stroke = Stroke::new(1.0, JBL_TEXT);
 
     v
-}
-
-/// Decode the embedded Tux/Quantum logo into RGBA bytes (png crate, as in main.rs).
-fn decode_logo() -> (Vec<u8>, usize, usize) {
-    let bytes = include_bytes!("logo.png");
-    let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
-        .read_info()
-        .expect("png info");
-    let mut buf = vec![0u8; reader.output_buffer_size().expect("buffer size")];
-    let out = reader.next_frame(&mut buf).expect("png frame");
-    let (w, h) = (out.width, out.height);
-    match out.color_type {
-        png::ColorType::Rgba => (buf, w as usize, h as usize),
-        png::ColorType::Rgb => {
-            let mut rgba = Vec::with_capacity((w as usize) * (h as usize) * 4);
-            for px in buf.chunks_exact(3) {
-                rgba.extend_from_slice(&[px[0], px[1], px[2], 255]);
-            }
-            (rgba, w as usize, h as usize)
-        }
-        other => panic!("unsupported png color type: {other:?}"),
-    }
 }
 
 /// A horizontal Quantum-RGB rainbow gradient (for accent strips).
@@ -216,7 +195,7 @@ impl JblApp {
         cc.egui_ctx.set_visuals(jbl_visuals());
 
         let logo_tex = {
-            let (rgba, w, h) = decode_logo();
+            let (rgba, w, h) = logo::decode_logo();
             let img = egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba);
             cc.egui_ctx.load_texture("jbl_logo", img, egui::TextureOptions::LINEAR)
         };

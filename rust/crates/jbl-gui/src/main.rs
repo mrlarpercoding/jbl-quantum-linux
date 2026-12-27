@@ -11,6 +11,7 @@
 
 mod app;
 mod eq;
+mod logo;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -30,8 +31,8 @@ const TRAY_POLL_MS: u64 = 150;
 
 fn main() -> eframe::Result {
     // --- tray icon (KSNI) ---------------------------------------------------
-    let (rgba, w, h) = decode_logo();
-    let icon = Icon::from_rgba(rgba, w, h).map_err(|e| einto("tray icon", e))?;
+    let (rgba, w, h) = logo::decode_logo();
+    let icon = Icon::from_rgba(rgba, w as u32, h as u32).map_err(|e| einto("tray icon", e))?;
 
     let menu = Menu::new();
     let show_item = MenuItem::with_id("show_hide", "Show / Hide", true, None);
@@ -67,7 +68,7 @@ fn main() -> eframe::Result {
     });
 
     // Same logo for the window/taskbar icon (tray already uses it).
-    let (icon_rgba, icon_w, icon_h) = decode_logo();
+    let (icon_rgba, icon_w, icon_h) = logo::decode_logo();
     let inner = eframe::create_native(
         "JBL Quantum",
         NativeOptions {
@@ -75,8 +76,8 @@ fn main() -> eframe::Result {
                 .with_title("JBL Quantum")
                 .with_icon(eframe::egui::IconData {
                     rgba: icon_rgba,
-                    width: icon_w,
-                    height: icon_h,
+                    width: icon_w as u32,
+                    height: icon_h as u32,
                 })
                 .with_inner_size([760.0, 600.0])
                 .with_min_inner_size([640.0, 480.0]),
@@ -202,28 +203,6 @@ impl JblHandler {
             win.focus_window();
             win.request_redraw();
         }
-    }
-}
-
-/// Decode the embedded logo PNG into RGBA + dimensions for the tray icon.
-fn decode_logo() -> (Vec<u8>, u32, u32) {
-    let bytes = include_bytes!("logo.png");
-    let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
-        .read_info()
-        .expect("png info");
-    let mut buf = vec![0u8; reader.output_buffer_size().expect("buffer size")];
-    let out = reader.next_frame(&mut buf).expect("png frame");
-    let (w, h) = (out.width, out.height);
-    match out.color_type {
-        png::ColorType::Rgba => (buf, w, h),
-        png::ColorType::Rgb => {
-            let mut rgba = Vec::with_capacity((w as usize) * (h as usize) * 4);
-            for px in buf.chunks_exact(3) {
-                rgba.extend_from_slice(&[px[0], px[1], px[2], 255]);
-            }
-            (rgba, w, h)
-        }
-        other => panic!("unsupported png color type: {other:?}"),
     }
 }
 
